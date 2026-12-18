@@ -194,7 +194,7 @@
       <pre><code><span class="cmt"># The default config already targets OpenCode Go — just start it</span>
 npx llm-session-proxy
 
-<span class="cmt"># Client Base URL:  http://127.0.0.1:9355/zen/go/v1</span>
+<span class="cmt"># Client Base URL:  http://127.0.0.1:18465/zen/go/v1</span>
 <span class="cmt"># Model ID:         proxy- + the real model name, e.g. proxy-glm-5.3-flash</span>
 <span class="cmt"># API Key:          your OpenCode API key</span></code></pre>
       <div class="note">
@@ -229,7 +229,7 @@ npx llm-session-proxy --init
 npx llm-session-proxy -c llm-session-proxy.config.json</code></pre>
       <pre><code>{
   <span class="cmt">// supports // and /* */ comments, and trailing commas</span>
-  "listen": { "host": "127.0.0.1", "port": 9355 },
+  "listen": { "host": "127.0.0.1", "port": 18465 },
   "upstream": { "host": "opencode.ai" },
   "inject": {
     "headers": {
@@ -246,9 +246,9 @@ npx llm-session-proxy -c llm-session-proxy.config.json</code></pre>
       <table>
         <thead><tr><th>If the client can only be given</th><th>Start the proxy with</th></tr></thead>
         <tbody>
-          <tr><td><code>http://127.0.0.1:9355/zen/go/v1</code></td><td>no extra flags (passed through as-is)</td></tr>
-          <tr><td><code>http://127.0.0.1:9355/v1</code></td><td><code>--path-rewrite "^/v1/=&gt;/zen/go/v1/"</code></td></tr>
-          <tr><td><code>http://127.0.0.1:9355</code> (no path)</td><td><code>--base-path /zen/go/v1</code></td></tr>
+          <tr><td><code>http://127.0.0.1:18465/zen/go/v1</code></td><td>no extra flags (passed through as-is)</td></tr>
+          <tr><td><code>http://127.0.0.1:18465/v1</code></td><td><code>--path-rewrite "^/v1/=&gt;/zen/go/v1/"</code></td></tr>
+          <tr><td><code>http://127.0.0.1:18465</code> (no path)</td><td><code>--base-path /zen/go/v1</code></td></tr>
         </tbody>
       </table>
     </div>
@@ -269,7 +269,7 @@ npx llm-session-proxy --models-update ./proxy.config.json --in-place</code></pre
       <table>
         <thead><tr><th>Preset</th><th>Status</th><th>What you need</th></tr></thead>
         <tbody>
-          <tr><td><code>opencode-go</code></td><td><b>Officially supported</b></td><td>A Go / Go Plus / Go Teams subscription and an <code>oc_sk_...</code> Console API key in <code>OPENCODE_API_KEY</code> (<code>--setup-env</code> overrides the variable name). Client Base URL: <code>http://127.0.0.1:9355/inference/go/openai/v1</code>.</td></tr>
+          <tr><td><code>opencode-go</code></td><td><b>Officially supported</b></td><td>A Go / Go Plus / Go Teams subscription and an <code>oc_sk_...</code> Console API key in <code>OPENCODE_API_KEY</code> (<code>--setup-env</code> overrides the variable name). Client Base URL: <code>http://127.0.0.1:18465/inference/go/openai/v1</code>.</td></tr>
           <tr><td><code>copilot</code></td><td>Community path, <b>not an official one-click integration</b></td><td>A Copilot plan plus <code>copilot login</code>, <code>gh auth login</code>, or a fine-grained PAT with <i>Copilot Requests</i>. GitHub publishes authentication and a JSON-RPC SDK, not a general HTTP contract for third-party proxies — the wizard prints that limit at runtime.</td></tr>
         </tbody>
       </table>
@@ -744,9 +744,9 @@ npx llm-session-proxy --models-update ./proxy.config.json --in-place</code></pre
         </tbody>
       </table>
     </div>
-    <pre><code>curl http://127.0.0.1:9355/__llm_session_proxy__/metrics
-curl http://127.0.0.1:9355/__llm_session_proxy__/sessions/prefix
-curl http://127.0.0.1:9355/__llm_session_proxy__/dashboard</code></pre>
+    <pre><code>curl http://127.0.0.1:18465/__llm_session_proxy__/metrics
+curl http://127.0.0.1:18465/__llm_session_proxy__/sessions/prefix
+curl http://127.0.0.1:18465/__llm_session_proxy__/dashboard</code></pre>
     <p>
       The histogram is the <b>whole request as observed by the proxy</b>, not “added latency”:
       there is no no-proxy baseline to subtract. <code>/sessions/prefix</code> pairs each session's
@@ -806,6 +806,7 @@ curl http://127.0.0.1:9355/__llm_session_proxy__/dashboard</code></pre>
         <tbody>
           <tr><td><code>-c, --config &lt;file&gt;</code></td><td>Read a config file (comments and trailing commas allowed)</td></tr>
           <tr><td><code>-p, --port &lt;n&gt;</code> / <code>--host &lt;addr&gt;</code></td><td>Listen port / address</td></tr>
+          <tr><td><code>--port-auto</code> / <code>--no-port-auto</code></td><td>Retry on the next port when the port is busy or reserved (<code>EADDRINUSE</code> / <code>EACCES</code>); off by default</td></tr>
           <tr><td><code>-u, --upstream &lt;url&gt;</code></td><td>Upstream address, e.g. <code>https://opencode.ai</code> or <code>host:port</code></td></tr>
           <tr><td><code>--base-path &lt;path&gt;</code></td><td>Forwarding path prefix</td></tr>
           <tr><td><code>--path-rewrite &lt;a=&gt;b&gt;</code></td><td>Path rewrite (regex), repeatable</td></tr>
@@ -889,7 +890,7 @@ llm-session-proxy --print-config | grep resolvedFile</code></pre>
       a 400 from the upstream.
     </p>
     <pre><code><span class="cmt">$ llm-session-proxy --dry-run</span>
-llm-session-proxy v0.4.0 — dry run
+llm-session-proxy v0.4.1 — dry run
 
 Model
   sample              proxy-glm
@@ -1009,19 +1010,30 @@ Transformers
       moving your service somewhere else.
     </p>
 
+    <h3>Busy or reserved ports</h3>
+    <p>
+      Binding can also fail outright: <code>EADDRINUSE</code> means another process owns the port;
+      <code>EACCES</code> on Windows usually means the port is inside a range dynamically reserved by
+      Hyper-V, WSL2 or Docker. The latter is <b>not</b> a permissions problem — running as
+      Administrator does not help. With <code>listen.autoPort: false</code> (the default) the error is
+      reported as-is. With <code>--port-auto</code> the proxy retries on <code>port + 1</code>,
+      <code>port + 2</code>, … up to 128 times, logging each rejected port and printing the
+      <b>actual</b> port in the banner. Update the client's Base URL if the port moved.
+    </p>
+
     <h3>Local status endpoints</h3>
     <pre><code><span class="cmt"># Overview: session count, hit rate, injected headers, upstream target</span>
-curl http://127.0.0.1:9355/__llm_session_proxy__/status
+curl http://127.0.0.1:18465/__llm_session_proxy__/status
 
 <span class="cmt"># Per-session detail: ID, request count, last used</span>
-curl http://127.0.0.1:9355/__llm_session_proxy__/sessions
+curl http://127.0.0.1:18465/__llm_session_proxy__/sessions
 
 <span class="cmt"># Stable prefix hashes + prompt-cache reuse estimate</span>
-curl http://127.0.0.1:9355/__llm_session_proxy__/sessions/prefix
+curl http://127.0.0.1:18465/__llm_session_proxy__/sessions/prefix
 
 <span class="cmt"># Prometheus text metrics / single-file dashboard</span>
-curl http://127.0.0.1:9355/__llm_session_proxy__/metrics
-curl http://127.0.0.1:9355/__llm_session_proxy__/dashboard</code></pre>
+curl http://127.0.0.1:18465/__llm_session_proxy__/metrics
+curl http://127.0.0.1:18465/__llm_session_proxy__/dashboard</code></pre>
     <p>
       All local endpoints are GET-only and refuse non-loopback sources with 403. Handy when
       debugging: if <code>sessions.active</code> stays at 0, requests are not reaching
@@ -1148,6 +1160,7 @@ curl http://127.0.0.1:9355/__llm_session_proxy__/dashboard</code></pre>
         <tr><td><code>v0.3.1</code> ✓</td><td>Copilot reach</td><td>The GitHub token goes straight to <code>api.githubcopilot.com</code> the way OMP does (the session exchange becomes opt-in), a <code>--login-copilot</code> device-flow login archives a credential, and <code>--doctor</code> verifies each Copilot provider with a read-only <code>/models</code> call. The Copilot API version header is pinned to <code>2026-08-01</code>.</td></tr>
         <tr><td><code>v0.3.2</code> ✓</td><td>Setup and live models</td><td>A <code>--setup</code> wizard writes a working config for OpenCode Go (officially supported) or GitHub Copilot (community HTTP path, labelled as such), recording the credential <b>source</b> but never its value. <code>--models</code> reads the official credential-free Go catalogue with recommended APIs, caches it for six hours, and falls back to a clearly marked stale copy; <code>--models-update</code> refreshes a config while keeping your aliases.</td></tr>
         <tr><td><code>v0.4</code> ✓</td><td>Observability and control</td><td>Prometheus <code>/metrics</code>, JSON log mode, OTLP/JSON export, a session/prefix inspector, token and cost accounting by model/source/session, a zero-build local dashboard and source prefixes in model IDs. <b>All delivered;</b> the HTTP accounting endpoint was deliberately replaced by the offline <code>--usage</code> report.</td></tr>
+        <tr><td><code>v0.4.1</code> ✓</td><td>Port availability</td><td>Default port moved to <code>18465</code>; opt-in <code>--port-auto</code> retries the next port on <code>EADDRINUSE</code> / <code>EACCES</code> (the latter covers Windows Hyper-V / WSL2 / Docker reserved ranges). <code>--doctor</code> now tells a reserved port apart from an occupied one.</td></tr>
         <tr><td><code>v0.5</code></td><td>Reliability under real upstreams</td><td>Fallback with jittered retry, circuit breaking, separated timeouts with a stream idle watchdog, graceful drain on shutdown.</td></tr>
         <tr><td><code>v0.6</code></td><td>Safety and hygiene</td><td>Log redaction, regex guardrails, line-precise config schema errors, and <code>--check-config</code> for CI.</td></tr>
         <tr><td><code>v1.0</code></td><td>Distribution and guarantees</td><td>Single-file binaries, a per-client compatibility matrix, protocol contract tests on golden SSE fixtures, a config migration tool, and semver from there on.</td></tr>

@@ -36,6 +36,7 @@ const en = {
   'config.envNotNumber': ({ key, raw }) => `Environment variable ${key} must be a number, got "${raw}"`,
   'config.badRegex': ({ pattern, message }) => `Invalid regular expression in pathRewrite "${pattern}": ${message}`,
   'config.badPort': ({ port }) => `Invalid listen.port: ${port}`,
+  'config.badAutoPort': ({ value }) => `listen.autoPort must be a boolean, got ${value}`,
   'config.emptyHost': () => 'upstream.host cannot be empty',
   'config.badProtocol': ({ protocol }) => `upstream.protocol only supports http / https, got ${protocol}`,
   'config.badIdFormat': ({ format }) => `Unsupported session.idFormat: ${format}`,
@@ -159,6 +160,7 @@ USAGE
 OPTIONS
   -c, --config <file>          Read a JSON config file (// and /* */ comments and trailing commas allowed)
   -p, --port <number>          Listen port (default ${defaults.port})
+      --port-auto              If the port is busy or reserved (EADDRINUSE / EACCES), try the next one
       --host <addr>            Listen address (default ${defaults.host})
   -u, --upstream <url>         Upstream, e.g. https://opencode.ai or host:port
       --base-path <path>       Prefix prepended to every forwarded path, e.g. /zen/go/v1
@@ -219,7 +221,7 @@ LOCAL TOOLS
   -v, --version                Show the version
 
 EXAMPLES
-  # OpenCode Go: point the client Base URL at http://127.0.0.1:9355/zen/go/v1
+  # OpenCode Go: point the client Base URL at http://127.0.0.1:18465/zen/go/v1
   ${name}
 
   # Map the client's /v1/... onto the upstream's /zen/go/v1/...
@@ -243,7 +245,7 @@ EXAMPLES
   // Notes: this file allows // and /* */ comments and trailing commas.
   // Every field may be omitted; omitted fields fall back to their defaults.
 
-  "listen": { "host": "127.0.0.1", "port": 9355 },
+  "listen": { "host": "127.0.0.1", "port": 18465 },
 
   // Upstream. "host" may also be a full URL, e.g. "https://opencode.ai"
   "upstream": {
@@ -531,6 +533,10 @@ EXAMPLES
   'doctor.check.portFree': ({ port }) => `port ${port} is free`,
   'doctor.check.portBusy': ({ port }) =>
     `port ${port} is already in use — is another instance already running?`,
+  'doctor.check.portReserved': ({ port }) =>
+    `port ${port} cannot be bound (EACCES) — likely in a system-reserved range`,
+  'doctor.check.portProbeFailed': ({ port, message }) =>
+    `port ${port} probe failed: ${message}`,
   'doctor.check.credentials': ({ header }) =>
     `the proxy only injects credentials for upstream-pool providers; requests to the main upstream ` +
     `must carry their own ${header} header`,
@@ -546,6 +552,13 @@ EXAMPLES
   'doctor.warn.modelMapEmpty': () =>
     'model.map is empty while prefix stripping is enabled — aliases such as "proxy-deepseek" will be forwarded stripped and verbatim',
   'doctor.warn.portBusy': ({ port }) => `listen port ${port} is already in use`,
+  'doctor.warn.portReserved': ({ port }) =>
+    `listen port ${port} is blocked by the OS (EACCES) — on Windows this is usually a range reserved ` +
+    `by Hyper-V / WSL2 / Docker, not a permissions issue; running as Administrator will not help. ` +
+    `Pick another port or use --port-auto; check reserved ranges with ` +
+    `"netsh interface ipv4 show excludedportrange protocol=tcp"`,
+  'doctor.warn.portProbeFailed': ({ port, message }) =>
+    `could not probe listen port ${port}: ${message}`,
   'doctor.warn.forbiddenPort': ({ port }) =>
     `listen port ${port} is on the WHATWG forbidden-port list — the proxy will bind it, but browsers and ` +
     `fetch-based clients refuse to connect by spec, so pick another port`,
@@ -652,6 +665,10 @@ EXAMPLES
     `[upstream] cannot tell which protocol "${path}" uses, so the body cannot be converted to "${wire}" — forwarding as-is`,
   'proxy.log.autoPortRetry': ({ port }) =>
     `[listen] auto-assigned port ${port} is on the WHATWG forbidden-port list — retrying on another port`,
+  'proxy.log.autoPortBindFailed': ({ port, code }) =>
+    `[listen] port ${port} cannot be bound (${code}) — trying ${Number(port) + 1}`,
+  'proxy.log.autoPortLanded': ({ requested, actual, retries }) =>
+    `[listen] requested port ${requested} was unavailable; listening on ${actual} after ${retries} retries — update the client Base URL`,
   'proxy.log.autoPortForbidden': ({ port }) =>
     `[listen] could not get off forbidden port ${port}; browsers and fetch-based clients will refuse to connect`,
 
@@ -790,6 +807,7 @@ const zh = {
   'config.envNotNumber': ({ key, raw }) => `环境变量 ${key} 需要是数字，收到 "${raw}"`,
   'config.badRegex': ({ pattern, message }) => `pathRewrite 里的正则不合法 "${pattern}": ${message}`,
   'config.badPort': ({ port }) => `listen.port 不合法: ${port}`,
+  'config.badAutoPort': ({ value }) => `listen.autoPort 必须是布尔值，收到 ${value}`,
   'config.emptyHost': () => 'upstream.host 不能为空',
   'config.badProtocol': ({ protocol }) => `upstream.protocol 只支持 http / https，收到 ${protocol}`,
   'config.badIdFormat': ({ format }) => `session.idFormat 不支持: ${format}`,
@@ -911,6 +929,7 @@ ${name} v${version}
 常用选项
   -c, --config <file>          读取 JSON 配置文件（支持 // 与 /* */ 注释、尾随逗号）
   -p, --port <number>          监听端口（默认 ${defaults.port}）
+      --port-auto              端口被占用或被系统保留（EADDRINUSE / EACCES）时自动换下一个
       --host <addr>            监听地址（默认 ${defaults.host}）
   -u, --upstream <url>         上游地址，如 https://opencode.ai 或 host:port
       --base-path <path>       转发路径统一前缀，如 /zen/go/v1
@@ -968,7 +987,7 @@ ${name} v${version}
   -v, --version                显示版本
 
 示例
-  # OpenCode Go：客户端 Base URL 填 http://127.0.0.1:9355/zen/go/v1
+  # OpenCode Go：客户端 Base URL 填 http://127.0.0.1:18465/zen/go/v1
   ${name}
 
   # 把客户端的 /v1/... 映射到上游的 /zen/go/v1/...
@@ -992,7 +1011,7 @@ ${name} v${version}
   // 说明：本文件支持 // 与 /* */ 注释以及尾随逗号。
   // 所有字段都可以省略，省略即采用默认值。
 
-  "listen": { "host": "127.0.0.1", "port": 9355 },
+  "listen": { "host": "127.0.0.1", "port": 18465 },
 
   // 上游。host 也可以直接写完整 URL，例如 "https://opencode.ai"
   "upstream": {
@@ -1277,6 +1296,10 @@ ${name} v${version}
   'doctor.check.tlsUnverified': () => '，证书未通过系统 CA 校验',
   'doctor.check.portFree': ({ port }) => `端口 ${port} 空闲`,
   'doctor.check.portBusy': ({ port }) => `端口 ${port} 已被占用 —— 是不是已经跑着一个实例了？`,
+  'doctor.check.portReserved': ({ port }) =>
+    `端口 ${port} 无法绑定（EACCES）—— 多半落在系统保留段里`,
+  'doctor.check.portProbeFailed': ({ port, message }) =>
+    `端口 ${port} 探测失败：${message}`,
   'doctor.check.credentials': ({ header }) =>
     `代理只为上游池里的 provider 注入凭据；主上游的请求仍需客户端自己带 ${header} 头`,
   'doctor.check.copilotOk': ({ name, source, mode, models }) =>
@@ -1291,6 +1314,12 @@ ${name} v${version}
   'doctor.warn.modelMapEmpty': () =>
     '前缀剥离已启用但 model.map 为空 —— proxy-deepseek 这类别名会被剥完前缀后原样转发',
   'doctor.warn.portBusy': ({ port }) => `监听端口 ${port} 已被占用`,
+  'doctor.warn.portReserved': ({ port }) =>
+    `监听端口 ${port} 被系统拒绝（EACCES）—— Windows 上通常是 Hyper-V / WSL2 / Docker 划走的保留段，` +
+    `不是权限问题，提权到管理员也没用。换个端口，或用 --port-auto；` +
+    `可用 "netsh interface ipv4 show excludedportrange protocol=tcp" 查看保留段`,
+  'doctor.warn.portProbeFailed': ({ port, message }) =>
+    `端口 ${port} 探测失败：${message}`,
   'doctor.warn.forbiddenPort': ({ port }) =>
     `监听端口 ${port} 在 WHATWG 禁用端口清单里 —— 代理照样绑得上，但浏览器和基于 fetch 的客户端会按规范拒绝连接，建议换一个端口`,
   'doctor.warn.routerEmpty': () =>
@@ -1390,6 +1419,10 @@ ${name} v${version}
     `[upstream] 认不出 "${path}" 用的是哪套协议，请求体没法转成 "${wire}" —— 按原样转发`,
   'proxy.log.autoPortRetry': ({ port }) =>
     `[listen] 自动分配的端口 ${port} 在 WHATWG 禁用端口清单里 —— 换个端口重试`,
+  'proxy.log.autoPortBindFailed': ({ port, code }) =>
+    `[listen] 端口 ${port} 无法绑定（${code}）—— 尝试 ${Number(port) + 1}`,
+  'proxy.log.autoPortLanded': ({ requested, actual, retries }) =>
+    `[listen] 指定端口 ${requested} 不可用；重试 ${retries} 次后监听在 ${actual} —— 记得改客户端的 Base URL`,
   'proxy.log.autoPortForbidden': ({ port }) =>
     `[listen] 没能避开禁用端口 ${port} —— 浏览器和基于 fetch 的客户端将拒绝连接`,
 

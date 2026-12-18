@@ -53,7 +53,7 @@ function isPlainObject(value) {
  * @param {number|string} [options.port] 监听端口
  * @returns {{preset: string, config: object, notes: object}}
  */
-export function buildPresetConfig(preset, { tokenEnv = 'OPENCODE_API_KEY', port = 9355 } = {}) {
+export function buildPresetConfig(preset, { tokenEnv = 'OPENCODE_API_KEY', port = 18465 } = {}) {
   const listenPort = Number(port);
   if (!Number.isInteger(listenPort) || listenPort < 0 || listenPort > 65535) {
     throw new Error(t('setup.err.badPort', { value: String(port) }));
@@ -254,7 +254,7 @@ export function runSetup({
   preset,
   target = null,
   tokenEnv,
-  port = 9355,
+  port = 18465,
   env = process.env,
   stdout = process.stdout,
   stderr = process.stderr,

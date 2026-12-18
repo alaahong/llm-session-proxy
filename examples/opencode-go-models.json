@@ -2,7 +2,8 @@
   // ════════════════════════════════════════════════════════════════════
   //  OpenCode Go 常见模型配置样例
   //
-  //  客户端 Base URL 填：http://127.0.0.1:9355/zen/go/v1
+  //  客户端 Base URL 填：http://127.0.0.1:18465/zen/go/v1
+  //  端口冲突时加 --port-auto，代理会自动试下一个端口（横幅打印实际端口）。
   //  模型名按下面 model.map 的键来写，加不加 proxy- 前缀都可以：
   //    "glm"          → glm-5.3
   //    "proxy-glm"    → glm-5.3   （先剥前缀、再查映射）
@@ -39,7 +40,7 @@
   //  启动：llm-session-proxy -c examples/opencode-go-models.json
   // ════════════════════════════════════════════════════════════════════
 
-  "listen": { "host": "127.0.0.1", "port": 9355 },
+  "listen": { "host": "127.0.0.1", "port": 18465 },
 
   "upstream": {
     "protocol": "https",

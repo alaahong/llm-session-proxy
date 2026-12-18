@@ -7,7 +7,7 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import { helpText, printBanner, sampleConfig } from '../src/cli.js';
-import { buildConfig, parseJsonLoose } from '../src/config.js';
+import { DEFAULT_CONFIG, buildConfig, parseJsonLoose } from '../src/config.js';
 import { DEFAULT_LANG, MESSAGES, MESSAGE_KEYS, SUPPORTED_LANGS, getLang, normalizeLang, setLang, t } from '../src/messages.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -180,7 +180,7 @@ test('两种语言的示例配置都能被自己的宽松 JSON 解析', () => {
   for (const lang of SUPPORTED_LANGS) {
     const text = sampleConfig(lang);
     const parsed = parseJsonLoose(text, `sample-${lang}.json`);
-    assert.equal(parsed.listen.port, 9355, `${lang} 示例配置应当能解析`);
+    assert.equal(parsed.listen.port, DEFAULT_CONFIG.listen.port, `${lang} 示例配置应当能解析`);
     assert.equal(parsed.lang, 'en', `${lang} 示例配置里声明的默认语言应当是 en`);
   }
 });

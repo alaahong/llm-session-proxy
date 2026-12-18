@@ -1374,16 +1374,31 @@ export function createProxyServer({ config, logger }) {
     metrics,
     exporter,
     listen(port = config.listen.port, host = config.listen.host) {
-      // 自动分配的端口（port === 0）有可能被 OS 扔到 WHATWG 禁用端口上
-      // （6000 / 6666 / 10080 …）。那种端口 Node 绑得上，浏览器和 fetch 客户端
-      // 却按规范直接拒绝——服务起来了但谁都连不上。用户没点名要哪个端口，
-      // 所以这里换一个能用的；用户显式写下的端口则原样尊重，由 doctor 提醒。
+      // 两类换端口：(1) port === 0 被 OS 扔到 WHATWG 禁用端口上（6000 / 6666 / 10080 …），
+      // Node 绑得上但浏览器和 fetch 客户端按规范拒绝；(2) autoPort 打开时，显式端口
+      // 绑定报 EADDRINUSE / EACCES（Windows 上后者常见于 Hyper-V/WSL 保留段），逐个 +1 重试。
+      // 没开 autoPort 时显式端口原样报错，不静默换端口——客户端 Base URL 可能写死了它。
+      let retries = 0;
       return listenUntilUsablePort(server, {
         port,
         host,
+        autoPort: config.listen.autoPort === true,
         onAbandon: (rejected) => log.debug(t('proxy.log.autoPortRetry', { port: rejected })),
+        onRetry: (rejected, error, attempt) => {
+          retries += 1;
+          // 第一次明确告警，后续走 debug——Windows 保留段可能有上百个端口，
+          // 每个都 warn 会把日志刷爆。
+          if (attempt === 1) {
+            log.warn(t('proxy.log.autoPortBindFailed', { port: rejected, code: error.code }));
+          } else {
+            log.debug(`${error.code} ${rejected}`);
+          }
+        },
         onGiveUp: (forced) => log.warn(t('proxy.log.autoPortForbidden', { port: forced })),
       }).then((address) => {
+        if (retries > 0 && address && address.port !== port) {
+          log.info(t('proxy.log.autoPortLanded', { requested: port, actual: address.port, retries }));
+        }
         // 启动成功后挂常驻错误处理：监听之后再冒出来的 error 事件
         // 若无人接管，一样会直接终止进程
         server.on('error', (error) => {

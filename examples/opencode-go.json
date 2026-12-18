@@ -1,8 +1,9 @@
 {
   // OpenCode Go / OpenCode Zen 的推荐配置。
   // 客户端（Trae / Codex / 任意 OpenAI 兼容客户端）Base URL 填：
-  //     http://127.0.0.1:9355/zen/go/v1
+  //     http://127.0.0.1:18465/zen/go/v1
   // 模型 ID 填 "proxy-" + 真实模型名，例如 proxy-glm-5.3-flash。
+  // 端口冲突（被占 / 被 Windows 保留）时加 --port-auto，代理自动试下一个端口。
   //
   // 为什么要加 proxy- 前缀：Trae 按模型 ID 决定走不走自定义通道，
   // 与内置预设重名（如 glm-5.3-flash）时流量会被它自己的云通道接走，
@@ -27,7 +28,7 @@
   // 本地还有只读的 /__llm_session_proxy__/metrics、/dashboard 与 /sessions/prefix；
   // --log-format json 一请求一 JSON 对象，export.endpoint 可开默认关闭的 OTLP/JSON 导出。
 
-  "listen": { "host": "127.0.0.1", "port": 9355 },
+  "listen": { "host": "127.0.0.1", "port": 18465 },
 
   "upstream": {
     "protocol": "https",
@@ -40,7 +41,7 @@
     "bufferBody": true,
     "maxBodyBytes": 67108864,
     "timeoutMs": 600000,
-    // 若客户端只能填 http://127.0.0.1:9355/v1，就打开下面这条：
+    // 若客户端只能填 http://127.0.0.1:18465/v1，就打开下面这条：
     "pathRewrite": [
       // { "pattern": "^/v1/", "replacement": "/zen/go/v1/" }
     ],

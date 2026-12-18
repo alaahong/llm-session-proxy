@@ -111,6 +111,7 @@ function fakeServer(sequence) {
     calls,
     once: emitter.once.bind(emitter),
     removeListener: emitter.removeListener.bind(emitter),
+    listeners: emitter.listeners.bind(emitter),
     listenerCount: emitter.listenerCount.bind(emitter),
     address() {
       return server._address;
@@ -252,4 +253,71 @@ test('真实 server 自动分配端口时，落点永远不在禁用清单里', 
   }
   const forbidden = seen.filter((port) => isForbiddenPort(port));
   assert.deepEqual(forbidden, [], `自动分配撞上了禁用端口: ${forbidden.join(', ')}`);
+});
+
+// ---- autoPort：显式端口绑定失败时自动 +1 重试 --------------------------------
+
+function bindError(code) {
+  const error = new Error(code);
+  error.code = code;
+  return error;
+}
+
+test('autoPort 关闭时，EADDRINUSE 原样抛出（显式端口保持尊重）', async () => {
+  const server = fakeServer([bindError('EADDRINUSE'), 20001]);
+  await assert.rejects(
+    () => listenUntilUsablePort(server, { port: 20000, host: '127.0.0.1' }),
+    (error) => error.code === 'EADDRINUSE',
+  );
+  assert.equal(server.calls.listen, 1, '没开 autoPort 时一次失败就收手');
+});
+
+test('autoPort 打开时，EACCES 会 +1 重试并在回调里报告失败端口', async () => {
+  const server = fakeServer([bindError('EACCES'), bindError('EACCES'), 20002]);
+  const retries = [];
+  const address = await listenUntilUsablePort(server, {
+    port: 20000,
+    host: '127.0.0.1',
+    autoPort: true,
+    onRetry: (port, error) => retries.push([port, error.code]),
+  });
+  assert.equal(address.port, 20002);
+  assert.deepEqual(retries, [[20000, 'EACCES'], [20001, 'EACCES']]);
+  assert.equal(server.calls.listen, 3);
+  assert.equal(server.calls.close, 2, '每次失败都要 close 掉旧句柄');
+});
+
+test('autoPort 的 EADDRINUSE 也会重试，但非可重试错误不重试', async () => {
+  const busy = fakeServer([bindError('EADDRINUSE'), 20011]);
+  const address = await listenUntilUsablePort(busy, {
+    port: 20010, host: '127.0.0.1', autoPort: true,
+  });
+  assert.equal(address.port, 20011);
+
+  const other = fakeServer([bindError('ENOTFOUND'), 20021]);
+  await assert.rejects(
+    () => listenUntilUsablePort(other, { port: 20020, host: '127.0.0.1', autoPort: true }),
+    (error) => error.code === 'ENOTFOUND',
+  );
+  assert.equal(other.calls.listen, 1, '不可重试的错误不该反复撞');
+});
+
+test('autoPort 有尝试上限，不会无限 +1', async () => {
+  const server = fakeServer(Array.from({ length: 20 }, () => bindError('EACCES')));
+  await assert.rejects(
+    () => listenUntilUsablePort(server, { port: 20030, host: '127.0.0.1', autoPort: true, maxAttempts: 4 }),
+    (error) => error.code === 'EACCES',
+  );
+  assert.equal(server.calls.listen, 4);
+});
+
+test('autoPort 打开但 port=0 时，失败后继续让系统分配而不是 +1 到特权端口', async () => {
+  const server = fakeServer([bindError('EADDRINUSE'), 30000]);
+  const retried = [];
+  const address = await listenUntilUsablePort(server, {
+    port: 0, host: '127.0.0.1', autoPort: true,
+    onRetry: (port) => retried.push(port),
+  });
+  assert.equal(address.port, 30000);
+  assert.deepEqual(retried, [0], '回调里报的是 0，下一次仍是系统分配');
 });

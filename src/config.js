@@ -26,7 +26,10 @@ export const DEFAULT_HOME_DIR = '.lsp';
 export const DEFAULT_CONFIG = {
   listen: {
     host: '127.0.0.1',
-    port: 9355,
+    // 避开常见服务端口、WHATWG 禁用端口与 Windows 动态保留段（Hyper-V/WSL/Docker）。
+    port: 18465,
+    // 默认尊重显式端口；打开后若绑定报 EADDRINUSE/EACCES 就自动 +1 重试。
+    autoPort: false,
   },
   upstream: {
     protocol: 'https',
@@ -218,6 +221,7 @@ const GENERIC_UA_RE = /^(node|undici|axios|node-fetch|python-requests|python-htt
 const ENV_MAP = {
   PROXY_HOST: ['listen', 'host'],
   PROXY_PORT: ['listen', 'port'],
+  PROXY_AUTO_PORT: ['listen', 'autoPort'],
   UPSTREAM_PROTO: ['upstream', 'protocol'],
   UPSTREAM_HOST: ['upstream', 'host'],
   UPSTREAM_PORT: ['upstream', 'port'],
@@ -340,7 +344,7 @@ function coerce(keyPath, raw) {
   if (key === 'model.stripPrefixes' || key === 'transformers.enabled') {
     return String(raw).split(',').map((s) => s.trim()).filter(Boolean);
   }
-  if (/^(router\.enabled|protocol\.enabled|metrics\.enabled|dashboard\.enabled|export\.enabled)$/.test(key)) {
+  if (/^(router\.enabled|protocol\.enabled|metrics\.enabled|dashboard\.enabled|export\.enabled|listen\.autoPort)$/.test(key)) {
     return !/^(0|false|no|off|disable[d]?)$/i.test(String(raw).trim());
   }
   return raw;
@@ -548,6 +552,9 @@ function validate(config) {
   const errors = [];
   if (!Number.isInteger(config.listen.port) || config.listen.port < 0 || config.listen.port > 65535) {
     errors.push(t('config.badPort', { port: config.listen.port }));
+  }
+  if (config.listen.autoPort !== undefined && typeof config.listen.autoPort !== 'boolean') {
+    errors.push(t('config.badAutoPort', { value: String(config.listen.autoPort) }));
   }
   if (!config.upstream?.host) errors.push(t('config.emptyHost'));
   if (!['http', 'https'].includes(config.upstream?.protocol)) {

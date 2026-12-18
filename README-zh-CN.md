@@ -105,7 +105,7 @@ npx llm-session-proxy
 
 | 配置项 | 填写内容 |
 | --- | --- |
-| 请求地址 / Base URL | `http://127.0.0.1:9355/zen/go/v1` |
+| 请求地址 / Base URL | `http://127.0.0.1:18465/zen/go/v1` |
 | 模型 ID | `proxy-` + 真实模型名，如 `proxy-glm-5.3-flash` |
 | API Key | 你的 OpenCode API Key |
 
@@ -116,7 +116,7 @@ npx llm-session-proxy
 可用模型名见[上游文档](https://opencode.ai/docs/go/)的 Endpoints 表，例如 `glm-5.3-flash`、
 `kimi-k3`、`deepseek-flash`、`qwen3.7-max`、`minimax-m3`。
 
-如果你的客户端只允许把 Base URL 填成 `http://127.0.0.1:9355/v1`，加一条路径重写：
+如果你的客户端只允许把 Base URL 填成 `http://127.0.0.1:18465/v1`，加一条路径重写：
 
 ```bash
 npx llm-session-proxy --path-rewrite "^/v1/=>/zen/go/v1/"
@@ -213,7 +213,7 @@ npx llm-session-proxy -c llm-session-proxy.config.json
 
 ```jsonc
 {
-  "listen": { "host": "127.0.0.1", "port": 9355 },
+  "listen": { "host": "127.0.0.1", "port": 18465 },
   "upstream": { "host": "opencode.ai" },
   "inject": {
     "headers": {
@@ -242,8 +242,8 @@ npx llm-session-proxy --setup copilot
 
 | 预设 | 状态 | 需要准备 | 客户端 Base URL |
 | --- | --- | --- | --- |
-| `opencode-go` | **官方支持** | Go / Go Plus / Go Teams 订阅 + `oc_sk_...` Console API key，导出为 `OPENCODE_API_KEY`（可用 `--setup-env` 改环境变量名） | `http://127.0.0.1:9355/inference/go/openai/v1` |
-| `copilot` | **社区路径，不是官方一键集成** | Copilot 套餐 + `copilot login`（官方设备流），或 `gh auth login`，或带 *Copilot Requests* 权限的 fine-grained PAT | `http://127.0.0.1:9355` |
+| `opencode-go` | **官方支持** | Go / Go Plus / Go Teams 订阅 + `oc_sk_...` Console API key，导出为 `OPENCODE_API_KEY`（可用 `--setup-env` 改环境变量名） | `http://127.0.0.1:18465/inference/go/openai/v1` |
+| `copilot` | **社区路径，不是官方一键集成** | Copilot 套餐 + `copilot login`（官方设备流），或 `gh auth login`，或带 *Copilot Requests* 权限的 fine-grained PAT | `http://127.0.0.1:18465` |
 
 这么区分的原因：OpenCode 的 [Go 文档](https://opencode.ai/docs/console/go/) 明确要求稳定的
 `x-opencode-session` 头，并公开了 `https://opencode.ai/inference/go` 端点 —— 这正是本代理补的缺口。
@@ -285,7 +285,8 @@ Go 清单来自官方**无需凭据**的 `GET https://opencode.ai/inference/go/v
 | 字段 | 默认值 | 说明 |
 | --- | --- | --- |
 | `host` | `127.0.0.1` | 监听地址。只监听本机，不要改成 `0.0.0.0`，否则同网段都能用你的 Key 和额度 |
-| `port` | `9355` | 监听端口。填 `0` 表示让系统随机分配。避开 [WHATWG 禁用端口](#禁用监听端口)——浏览器和 `fetch` 客户端会按规范拒绝连接 |
+| `port` | `18465` | 监听端口。填 `0` 表示让系统随机分配。避开 [WHATWG 禁用端口](#禁用监听端口)——浏览器和 `fetch` 客户端会按规范拒绝连接 |
+| `autoPort` | `false` | 绑定报 `EADDRINUSE`（被占）或 `EACCES`（被系统保留，Windows 上常见于 Hyper-V / WSL2 / Docker）时，依次试 `port + 1`、`port + 2`……最多 128 次。默认关闭，避免静默改掉你显式指定的端口（客户端 Base URL 可能写死了它）。用 `--port-auto` 或 `PROXY_AUTO_PORT=1` 打开 |
 
 ### `upstream`
 
@@ -849,12 +850,12 @@ llm-session-proxy --dry-run
 ```
 
 ```
-llm-session-proxy v0.4.0 —— 试运行
+llm-session-proxy v0.4.1 —— 试运行
 
 配置
   文件            （无）
   语言            zh
-  监听            127.0.0.1:9355
+  监听            127.0.0.1:18465
 
 上游
   地址            https://opencode.ai
@@ -1033,6 +1034,18 @@ Fetch 规范——以及所有照着它实现的浏览器——内置了一张**
 
 警告里会点名端口和原因；换一个端口，并把客户端的 base URL 一起改掉。
 
+### 端口被占或被系统保留
+
+另一类故障是绑定本身就失败：`EADDRINUSE` 表示端口被别的进程占着；Windows 上的 `EACCES`
+通常表示该端口落在 Hyper-V / WSL2 / Docker 动态保留的区间里。后者**不是权限问题**——
+提权到管理员也没用；`wsl --shutdown` 或退出 Docker 会释放这段区间，但下次启动还会回来。
+
+`listen.autoPort: false`（默认）时错误原样报出，你指定的端口不会被改。
+用 `--port-auto`（或 `listen.autoPort: true` / `PROXY_AUTO_PORT=1`）后，代理会在
+`port + 1`、`port + 2`……上重试，最多 128 次。每次重试都会记下被拒的端口和错误码，
+启动横幅打印**实际**端口——自动换了端口，记得把客户端的 Base URL 一起改掉。
+`listen.port: 0` 的行为不变（系统分配空闲端口，且避开禁用端口），与这个开关无关。
+
 ---
 
 ## 模板变量
@@ -1062,6 +1075,7 @@ Fetch 规范——以及所有照着它实现的浏览器——内置了一张**
 | --- | --- |
 | `-c, --config <file>` | 读取配置文件 |
 | `-p, --port <n>` / `--host <addr>` | 监听端口 / 地址 |
+| `--port-auto` / `--no-port-auto` | 端口被占或被系统保留（`EADDRINUSE` / `EACCES`）时自动试下一个；默认关闭 |
 | `-u, --upstream <url>` | 上游地址，如 `https://opencode.ai` 或 `host:port` |
 | `--base-path <path>` | 转发路径前缀 |
 | `--path-rewrite <a=>b>` | 路径重写，可重复 |
@@ -1099,7 +1113,7 @@ Fetch 规范——以及所有照着它实现的浏览器——内置了一张**
 | `--usage` | 从 `usage.jsonl` 打印用量汇总并退出，不启动服务 |
 | `--usage-file <file>` | 从另一份 JSONL 读取用量记录（隐含 `--usage`） |
 
-环境变量与配置文件同名字段一一对应（大写形式）：`PROXY_PORT`、`UPSTREAM_HOST`、
+环境变量与配置文件同名字段一一对应（大写形式）：`PROXY_PORT`、`PROXY_AUTO_PORT`、`UPSTREAM_HOST`、
 `UPSTREAM_PROTO`、`OPENCODE_UA`、`LOG_LEVEL`、`LOG_FILE`、`LOG_DIR`、`LOG_ROTATE`、
 `LOG_KEEP_DAYS`、`LOG_FORMAT`、`METRICS_ENABLED`、`DASHBOARD_ENABLED`、`EXPORT_ENABLED`、
 `EXPORT_ENDPOINT`、`EXPORT_TIMEOUT_MS`、`MODEL_ALIAS_PREFIX`、`USAGE_FILE`、`USAGE_CURRENCY`、
@@ -1113,19 +1127,19 @@ Fetch 规范——以及所有照着它实现的浏览器——内置了一张**
 
 ```bash
 # 运行概览：会话数、命中率、注入的头、上游地址
-curl http://127.0.0.1:9355/__llm_session_proxy__/status
+curl http://127.0.0.1:18465/__llm_session_proxy__/status
 
 # 会话明细：每个会话的 ID、请求数、最后使用时间
-curl http://127.0.0.1:9355/__llm_session_proxy__/sessions
+curl http://127.0.0.1:18465/__llm_session_proxy__/sessions
 
 # 稳定内容前缀哈希 + 提示词缓存复用估算
-curl http://127.0.0.1:9355/__llm_session_proxy__/sessions/prefix
+curl http://127.0.0.1:18465/__llm_session_proxy__/sessions/prefix
 
 # Prometheus 文本指标
-curl http://127.0.0.1:9355/__llm_session_proxy__/metrics
+curl http://127.0.0.1:18465/__llm_session_proxy__/metrics
 
 # 单文件本地看板（用浏览器打开）
-curl http://127.0.0.1:9355/__llm_session_proxy__/dashboard
+curl http://127.0.0.1:18465/__llm_session_proxy__/dashboard
 ```
 
 排错时很有用——如果 `sessions.active` 一直是 0，说明请求根本没到代理（多半是模型 ID 没加 `proxy-` 前缀）。
@@ -1168,7 +1182,7 @@ import { startProxy, buildConfig, createProxyServer } from 'llm-session-proxy';
 
 const proxy = await startProxy({
   flags: {
-    listen: { port: 9355 },
+    listen: { port: 18465 },
     upstream: { host: 'opencode.ai' },
     inject: { headers: { 'x-opencode-session': '{{session.id}}' } },
   },
@@ -1252,11 +1266,11 @@ aliases and request paths, injects arbitrary custom parameters, and streams SSE 
 through untouched.
 
 ```bash
-npx llm-session-proxy                       # default: OpenCode Go on 127.0.0.1:9355
+npx llm-session-proxy                       # default: OpenCode Go on 127.0.0.1:18465
 npx llm-session-proxy -u https://api.example.com --inject "x-session-id={{session.id}}"
 ```
 
-Point your client's base URL at `http://127.0.0.1:9355/zen/go/v1` and use `proxy-<model-id>`
+Point your client's base URL at `http://127.0.0.1:18465/zen/go/v1` and use `proxy-<model-id>`
 as the model name. See the Chinese sections above for the full configuration reference.
 
 ## 发布新版本
@@ -1268,7 +1282,7 @@ as the model name. See the Chinese sections above for the full configuration ref
 3. 打一个同名 tag 并推送：
 
 ```bash
-git tag v0.4.0 && git push origin v0.4.0
+git tag v0.4.1 && git push origin v0.4.1
 ```
 
 workflow 会先跑完全部单元测试、校验 tag 与 `package.json` 版本一致，再用仓库 secrets 里的
@@ -1297,6 +1311,8 @@ workflow 会先跑完全部单元测试、校验 tag 与 `package.json` 版本�
   `usage.jsonl`，离线 `--usage` 报表；模型名里的来源前缀；只读、仅回环的 Prometheus `/metrics`
   与单文件本地看板；会话前缀 / 提示词缓存检查器；`--log-format json`；以及默认关闭的
   OTLP/JSON 导出。原先设想的 HTTP 统计端点按取舍改为离线报表。
+  **v0.4.1 已交付：** 默认端口改为 `18465`（避开 Windows 保留段）；可选的 `--port-auto` 在
+  `EADDRINUSE` / `EACCES` 时自动试下一个端口；`--doctor` 现在能区分「被保留」与「被占用」。
 - **v0.5 — 真实上游下的可靠性。** 熔断、上游健康检查、带抖动的重试、流空闲看门狗、优雅退出。
 - **v1.0 — 加固与分发。** 配置 schema 校验、按客户端的兼容性矩阵、随仓库的基准测试工具、
   单文件可执行产物。

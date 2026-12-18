@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import net from 'node:net';
 import test from 'node:test';
 
-import { buildConfig } from '../src/config.js';
+import { DEFAULT_CONFIG, buildConfig } from '../src/config.js';
 import { createCopilotSessionManager } from '../src/copilot.js';
 import {
   checkCopilotUpstreams,
@@ -154,7 +154,7 @@ test('监听端口落在 WHATWG 禁用清单里时给出警告（这种端口客
 });
 
 test('默认端口与随机端口都不触发禁用端口告警', () => {
-  for (const port of [9355, 0]) {
+  for (const port of [DEFAULT_CONFIG.listen.port, 0]) {
     const config = buildConfig({ env: ENV, flags: { listen: { port } } });
     const diagnosis = diagnose(config, { env: ENV });
     assert.deepEqual(
@@ -603,4 +603,59 @@ test('runDoctor 会把 Copilot 凭据探测整合进 Checks', async () => {
     diagnosis.checks.join('\n'),
   );
   assert.ok(diagnosis.checks.some((line) => line.includes('0 models')));
+});
+
+// ---- 端口探测失败的分类：EACCES ≠ 被占用 ------------------------------------
+
+test('doctor：EACCES 不再误报成已被占用，且算 problem', async () => {
+  const probe = async () => ({ ok: false, code: 'EACCES', message: 'permission denied' });
+  const diagnosis = await runDoctor(enConfig(), {
+    mode: 'doctor',
+    env: ENV,
+    probePortImpl: probe,
+  });
+  const text = diagnosis.problems.concat(diagnosis.warnings).join(' | ');
+  assert.match(text, /EACCES/);
+  assert.match(text, /reserved|Hyper-V|WSL2|Docker/i);
+  assert.match(text, /--port-auto/);
+  assert.doesNotMatch(text, /already in use/i, 'EACCES 不该被说成端口被占');
+  assert.ok(diagnosis.problems.some((line) => line.includes('EACCES')), 'doctor 模式应算 problem');
+  assert.equal(diagnosis.ok, false);
+});
+
+test('doctor：EADDRINUSE 仍报已被占用（不误伤原有分支）', async () => {
+  const probe = async () => ({ ok: false, code: 'EADDRINUSE', message: 'address already in use' });
+  const diagnosis = await runDoctor(enConfig(), {
+    mode: 'doctor', env: ENV, probePortImpl: probe,
+  });
+  const text = diagnosis.warnings.concat(diagnosis.problems).join(' | ');
+  assert.match(text, /already in use/);
+  assert.doesNotMatch(text, /EACCES/);
+});
+
+test('doctor：其他探测失败不误报成占用，单独说明', async () => {
+  const probe = async () => ({ ok: false, code: 'ETIMEDOUT', message: 'probe timed out' });
+  const diagnosis = await runDoctor(enConfig(), {
+    mode: 'doctor', env: ENV, probePortImpl: probe,
+  });
+  const text = diagnosis.warnings.concat(diagnosis.problems).join(' | ');
+  assert.match(text, /probe failed|could not probe/i);
+  assert.doesNotMatch(text, /already in use/);
+});
+
+test('doctor：中文版 EACCES 告警含 netsh 与 --port-auto', async () => {
+  setLang('zh');
+  try {
+    const config = buildConfig({ env: ENV, flags: { lang: 'zh' } });
+    const diagnosis = await runDoctor(config, {
+      mode: 'doctor', env: ENV,
+      probePortImpl: async () => ({ ok: false, code: 'EACCES', message: 'permission denied' }),
+    });
+    const text = diagnosis.problems.concat(diagnosis.warnings).join(' | ');
+    assert.match(text, /netsh/);
+    assert.match(text, /--port-auto/);
+    assert.match(text, /保留段/);
+  } finally {
+    setLang(DEFAULT_LANG);
+  }
 });

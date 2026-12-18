@@ -14,6 +14,12 @@
  *   本清单与当前运行时内置 undici 的 badPortsSet 逐项一致（82 项）。
  *   test/ports.test.mjs 会拿运行时源码逐项核对：Node 升级改了名单，测试会红，
  *   而不是等到用户连不上才发现。
+ *
+ * 第二类坑是「监听直接失败」：端口被占（EADDRINUSE），或被系统/虚拟交换机保留
+ * （Windows 上 Hyper-V / WSL2 / Docker 会动态保留一段端口，段内的端口绑定报
+ *  EACCES——它跟管理员权限无关，提权也解不了）。这类只能换端口重试。
+ * 默认仍然尊重用户显式写下的端口；只有 autoPort 打开时才重挑，并在回调里
+ * 把「被拒的端口 + 原因」报给调用方写日志，免得静默换端口让客户端连不上。
  */
 
 /** 升序、唯一的禁用端口全集（WHATWG Fetch 规范 / undici badPortsSet）。 */
@@ -46,39 +52,97 @@ export function isForbiddenPort(port) {
  * 轮换做法是 close 之后重新 listen——同一个 server 对象可以反复 listen，
  * Node 会重建内部句柄（test/ports.test.mjs 有覆盖）。
  *
+ * 可重试的监听错误：端口被占 / 被系统保留。其他错误（如地址不存在）不重试。
+ */
+export const RETRYABLE_LISTEN_ERRORS = new Set(['EADDRINUSE', 'EACCES']);
+
+/**
+ * 关闭一次失败的 listen 留下的句柄。server 可能从未真正 listening 成功，
+ * 此时 close() 会用 ERR_SERVER_NOT_RUNNING 回调——吞掉即可，不能让清理盖过原始错误。
+ */
+function closeFailedServer(server) {
+  return new Promise((resolve) => {
+    try {
+      server.closeAllConnections?.();
+      const done = () => resolve();
+      server.close(done);
+    } catch {
+      resolve();
+    }
+  });
+}
+
+/**
+ * 每次 listen 失败后，Node 内部挂在 'listening' 上的监听器不会自动摘掉，
+ * 连试几十个端口就会触发 MaxListenersExceededWarning。这里只清 'listening'：
+ * 我们自己的 error 监听已在 promise 里移除，常驻的 error 处理器不能误伤。
+ */
+function clearFailedListenListeners(server) {
+  for (const listener of server.listeners('listening')) {
+    server.removeListener('listening', listener);
+  }
+}
+
+/**
+ * 让 server 监听，并避开两类「起不来 / 连不上」的端口。
+ *
+ * 1. port === 0（系统分配）：若命中 WHATWG 禁用清单就换一个（undici/fetch 客户端会拒绝连接）。
+ * 2. autoPort === true（显式开关）：绑定报 EADDRINUSE / EACCES 时把端口号 +1 重试，
+ *    最多 maxAttempts 次。用户没开这个开关时，显式端口的绑定错误原样抛出。
+ *
+ * 换端口前必须 close 掉失败的句柄：Node 的 server 可以反复 listen，但失败后的
+ * 句柄状态要让 close() 清一遍，否则下一次 listen 可能仍复用旧句柄。
+ *
  * @param {import('node:http').Server|import('node:https').Server} server
- * @param {{port?: number, host?: string, maxAttempts?: number,
- *          onAbandon?: (port: number) => void, onGiveUp?: (port: number) => void}} options
+ * @param {{port?: number, host?: string, maxAttempts?: number, autoPort?: boolean,
+ *          onAbandon?: (port: number, reason: string) => void,
+ *          onRetry?: (port: number, error: Error, attempt: number, maxAttempts: number) => void,
+ *          onGiveUp?: (port: number) => void}} options
  * @returns {Promise<import('node:net').AddressInfo>} 最终监听地址
  */
 export async function listenUntilUsablePort(server, options = {}) {
   const {
     port,
     host,
-    maxAttempts = 8,
+    autoPort = false,
+    maxAttempts = 128,
     onAbandon = null,
+    onRetry = null,
     onGiveUp = null,
   } = options;
 
   let attempts = 0;
+  let candidate = port;
   for (;;) {
     attempts += 1;
-    const address = await new Promise((resolve, reject) => {
-      const onStartupError = (error) => {
-        server.removeListener('error', onStartupError);
-        reject(error);
-      };
-      server.once('error', onStartupError);
-      try {
-        server.listen(port, host, () => {
+    let address;
+    try {
+      address = await new Promise((resolve, reject) => {
+        const onStartupError = (error) => {
           server.removeListener('error', onStartupError);
-          resolve(server.address());
-        });
-      } catch (error) {
-        server.removeListener('error', onStartupError);
-        reject(error);
-      }
-    });
+          reject(error);
+        };
+        server.once('error', onStartupError);
+        try {
+          server.listen(candidate, host, () => {
+            server.removeListener('error', onStartupError);
+            resolve(server.address());
+          });
+        } catch (error) {
+          server.removeListener('error', onStartupError);
+          reject(error);
+        }
+      });
+    } catch (error) {
+      const retryable = autoPort && RETRYABLE_LISTEN_ERRORS.has(error && error.code);
+      if (!retryable || attempts >= maxAttempts) throw error;
+      if (typeof onRetry === 'function') onRetry(candidate, error, attempts, maxAttempts);
+      // 显式端口逐个 +1 重试；port:0 继续让系统分配（+1 会掉进特权端口区）。
+      if (Number(candidate) > 0) candidate = Number(candidate) + 1;
+      await closeFailedServer(server);
+      clearFailedListenListeners(server);
+      continue;
+    }
 
     // 自动分配的端口才有得选；显式配置的端口哪怕在清单里也原样返回
     const forbidden = port === 0 && isForbiddenPort(address && address.port);
@@ -87,7 +151,7 @@ export async function listenUntilUsablePort(server, options = {}) {
       return address;
     }
 
-    if (typeof onAbandon === 'function') onAbandon(address.port);
+    if (typeof onAbandon === 'function') onAbandon(address.port, 'forbidden');
     await new Promise((resolve) => {
       // 这个端口反正不要了，把它上面可能已经建起来的连接一并收掉，
       // 否则 close() 会一直等下去

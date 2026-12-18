@@ -152,7 +152,7 @@ Configure a custom model in your client:
 
 | Field | Value |
 | --- | --- |
-| Base URL | `http://127.0.0.1:9355/zen/go/v1` |
+| Base URL | `http://127.0.0.1:18465/zen/go/v1` |
 | Model ID | `proxy-` + the real model name, e.g. `proxy-glm-5.3-flash` |
 | API Key | your OpenCode API key |
 
@@ -161,7 +161,7 @@ Configure a custom model in your client:
 > cloud channel, **bypassing this proxy entirely** — and then it still fails with a 400. The prefix
 > forces traffic through the proxy, which strips it before forwarding upstream.
 
-If your client can only be pointed at `http://127.0.0.1:9355/v1`, add a path rewrite:
+If your client can only be pointed at `http://127.0.0.1:18465/v1`, add a path rewrite:
 
 ```bash
 npx llm-session-proxy --path-rewrite "^/v1/=>/zen/go/v1/"
@@ -194,7 +194,7 @@ The config file is JSON with comments (`//`, `/* */`) and trailing commas allowe
 
 ```jsonc
 {
-  "listen": { "host": "127.0.0.1", "port": 9355 },
+  "listen": { "host": "127.0.0.1", "port": 18465 },
   "upstream": { "host": "opencode.ai" },
   "inject": {
     "headers": {
@@ -214,9 +214,9 @@ Ready-made configs: [`examples/opencode-go.json`](examples/opencode-go.json),
 
 | Client can only be set to | Startup flag |
 | --- | --- |
-| `http://127.0.0.1:9355/zen/go/v1` | nothing needed (passed through as-is) |
-| `http://127.0.0.1:9355/v1` | `--path-rewrite "^/v1/=>/zen/go/v1/"` |
-| `http://127.0.0.1:9355` (no path) | `--base-path /zen/go/v1` |
+| `http://127.0.0.1:18465/zen/go/v1` | nothing needed (passed through as-is) |
+| `http://127.0.0.1:18465/v1` | `--path-rewrite "^/v1/=>/zen/go/v1/"` |
+| `http://127.0.0.1:18465` (no path) | `--base-path /zen/go/v1` |
 
 ---
 
@@ -232,8 +232,8 @@ npx llm-session-proxy --setup copilot
 
 | Preset | Status | What you need | Client Base URL |
 | --- | --- | --- | --- |
-| `opencode-go` | **Officially supported** | Go / Go Plus / Go Teams subscription + `oc_sk_...` Console API key, exported as `OPENCODE_API_KEY` (override with `--setup-env`) | `http://127.0.0.1:9355/inference/go/openai/v1` |
-| `copilot` | **Community path, not an official one-click integration** | Copilot plan + `copilot login` (official device flow), or `gh auth login`, or a fine-grained PAT with *Copilot Requests* | `http://127.0.0.1:9355` |
+| `opencode-go` | **Officially supported** | Go / Go Plus / Go Teams subscription + `oc_sk_...` Console API key, exported as `OPENCODE_API_KEY` (override with `--setup-env`) | `http://127.0.0.1:18465/inference/go/openai/v1` |
+| `copilot` | **Community path, not an official one-click integration** | Copilot plan + `copilot login` (official device flow), or `gh auth login`, or a fine-grained PAT with *Copilot Requests* | `http://127.0.0.1:18465` |
 
 Why the distinction: OpenCode's [Go docs](https://opencode.ai/docs/console/go/) explicitly
 require a stable `x-opencode-session` header and publish the
@@ -335,7 +335,8 @@ Priority: **defaults < config file < environment variables < CLI flags**.
 | Field | Default | Description |
 | --- | --- | --- |
 | `host` | `127.0.0.1` | Bind address. Loopback only — do **not** use `0.0.0.0`, or anyone on your network can spend your quota |
-| `port` | `9355` | Port. `0` picks a free port at random. Avoid the [WHATWG forbidden ports](#forbidden-listen-ports) — browsers and `fetch` clients refuse to connect to them |
+| `port` | `18465` | Port. `0` picks a free port at random. Avoid the [WHATWG forbidden ports](#forbidden-listen-ports) — browsers and `fetch` clients refuse to connect to them |
+| `autoPort` | `false` | If binding fails with `EADDRINUSE` (busy) or `EACCES` (reserved by the OS — common with Hyper-V / WSL2 / Docker on Windows), try `port + 1`, `port + 2` … up to 128 times. Off by default so an explicitly configured port is never silently changed — your client's Base URL may hard-code it. Enable with `--port-auto` or `PROXY_AUTO_PORT=1` |
 
 ### `upstream`
 
@@ -967,12 +968,12 @@ llm-session-proxy --dry-run
 ```
 
 ```
-llm-session-proxy v0.4.0 — dry run
+llm-session-proxy v0.4.1 — dry run
 
 Config
   file                (none)
   language            en
-  listen              127.0.0.1:9355
+  listen              127.0.0.1:18465
 
 Upstream
   url                 https://opencode.ai
@@ -1161,6 +1162,20 @@ Two things follow, and both are deliberate:
 
 The warning names the port and the reason; pick another port and update the client's base URL.
 
+### Busy or reserved ports
+
+A different failure is binding itself: `EADDRINUSE` means another process owns the port, and
+`EACCES` on Windows usually means the port sits in a range dynamically reserved by Hyper-V, WSL2
+or Docker. The latter is **not** a permissions problem — running as Administrator does not help;
+`wsl --shutdown` or quitting Docker releases the range, but it comes back.
+
+With `listen.autoPort: false` (the default) the error is reported as-is, so a port you chose stays
+yours. With `--port-auto` (or `listen.autoPort: true` / `PROXY_AUTO_PORT=1`) the proxy retries on
+`port + 1`, `port + 2`, … up to 128 times. Every retry logs the rejected port and its error code, and
+the startup banner prints the **actual** port — if you move the port automatically, update the
+client's Base URL to match. `listen.port: 0` keeps its existing behaviour (a free port, never a
+forbidden one) regardless of this flag.
+
 ---
 
 ## Template variables
@@ -1188,6 +1203,7 @@ The warning names the port and the reason; pick another port and update the clie
 | --- | --- |
 | `-c, --config <file>` | Read a config file |
 | `-p, --port <n>` / `--host <addr>` | Listen port / address |
+| `--port-auto` / `--no-port-auto` | Retry on `port + 1` when the port is busy or reserved (`EADDRINUSE` / `EACCES`). Off by default |
 | `-u, --upstream <url>` | Upstream, e.g. `https://opencode.ai` or `host:port` |
 | `--base-path <path>` | Forwarding path prefix |
 | `--path-rewrite <a=>b>` | Path rewrite (regex), repeatable |
@@ -1222,7 +1238,7 @@ The warning names the port and the reason; pick another port and update the clie
 | `--usage` | Print the usage summary from `usage.jsonl` and exit; no server starts |
 | `--usage-file <file>` | Read usage records from a different JSONL file (implies `--usage`) |
 
-Environment variables mirror the config field names in uppercase: `PROXY_PORT`, `UPSTREAM_HOST`,
+Environment variables mirror the config field names in uppercase: `PROXY_PORT`, `PROXY_AUTO_PORT`, `UPSTREAM_HOST`,
 `UPSTREAM_PROTO`, `OPENCODE_UA`, `LOG_LEVEL`, `LOG_FILE`, `LOG_DIR`, `LOG_ROTATE`,
 `LOG_KEEP_DAYS`, `LOG_FORMAT`, `METRICS_ENABLED`, `DASHBOARD_ENABLED`, `EXPORT_ENABLED`,
 `EXPORT_ENDPOINT`, `EXPORT_TIMEOUT_MS`, `MODEL_ALIAS_PREFIX`, `USAGE_FILE`, `USAGE_CURRENCY`,
@@ -1232,19 +1248,19 @@ Environment variables mirror the config field names in uppercase: `PROXY_PORT`, 
 
 ```bash
 # Overview: session count, hit rate, injected headers, upstream
-curl http://127.0.0.1:9355/__llm_session_proxy__/status
+curl http://127.0.0.1:18465/__llm_session_proxy__/status
 
 # Per-session detail
-curl http://127.0.0.1:9355/__llm_session_proxy__/sessions
+curl http://127.0.0.1:18465/__llm_session_proxy__/sessions
 
 # Stable content-prefix hashes + prompt-cache reuse estimate
-curl http://127.0.0.1:9355/__llm_session_proxy__/sessions/prefix
+curl http://127.0.0.1:18465/__llm_session_proxy__/sessions/prefix
 
 # Prometheus text metrics
-curl http://127.0.0.1:9355/__llm_session_proxy__/metrics
+curl http://127.0.0.1:18465/__llm_session_proxy__/metrics
 
 # Single-file local dashboard (open in a browser)
-curl http://127.0.0.1:9355/__llm_session_proxy__/dashboard
+curl http://127.0.0.1:18465/__llm_session_proxy__/dashboard
 ```
 
 All local endpoints are GET-only and refuse non-loopback sources with 403. Handy when debugging:
@@ -1294,7 +1310,7 @@ import { startProxy, buildConfig, createProxyServer } from 'llm-session-proxy';
 
 const proxy = await startProxy({
   flags: {
-    listen: { port: 9355 },
+    listen: { port: 18465 },
     upstream: { host: 'opencode.ai' },
     inject: { headers: { 'x-opencode-session': '{{session.id}}' } },
   },
@@ -1399,7 +1415,7 @@ no local `npm login` required:
 3. Tag and push the matching tag:
 
 ```bash
-git tag v0.4.0 && git push origin v0.4.0
+git tag v0.4.1 && git push origin v0.4.1
 ```
 
 The workflow runs the full test suite, verifies the tag matches `package.json`, then publishes to
@@ -1437,6 +1453,9 @@ start with `npx`. Everything on the roadmap has to fit that shape.
   model source prefixes; a loopback-only Prometheus `/metrics` endpoint and single-file local
   dashboard; a session prefix / prompt-cache inspector; `--log-format json`; and default-off
   OTLP/JSON export. The HTTP accounting endpoint was deliberately replaced by the offline report.
+  **Delivered — v0.4.1:** default port moved to `18465` (away from Windows reserved ranges), opt-in
+  `--port-auto` retries on `EADDRINUSE` / `EACCES`, and `--doctor` now distinguishes a reserved port
+  from an occupied one.
 - **v0.5 — reliability under real upstreams.** Circuit breaking, upstream health checks,
   retry with jitter, stream idle watchdogs, graceful drain on shutdown.
 - **v1.0 — hardening and distribution.** Config schema validation, a compatibility matrix per

@@ -234,6 +234,12 @@ export function parseArgv(argv) {
       case '--port':
         setByPath(flags, ['listen', 'port'], Number(takeValue()));
         break;
+      case '--port-auto':
+        setByPath(flags, ['listen', 'autoPort'], true);
+        break;
+      case '--no-port-auto':
+        setByPath(flags, ['listen', 'autoPort'], false);
+        break;
       case '--host':
         setByPath(flags, ['listen', 'host'], takeValue());
         break;

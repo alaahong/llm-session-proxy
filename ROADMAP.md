@@ -7,7 +7,7 @@ below has to fit that shape.
 - **Scope:** one developer machine, one process. One upstream by default; a pool of upstreams since v0.3.0.
 - **Non-negotiable:** `dependencies` in `package.json` stays empty. Features that would need a
   library get re-implemented on Node built-ins, or they do not ship.
-- **Status:** v0.4.0 — the session/header injection core works and is hardened; model aliasing,
+- **Status:** v0.4.1 — the session/header injection core works and is hardened; model aliasing,
   `--dry-run` / `--doctor`, the transform registry, routing buckets, protocol conversion, difficulty
   scoring, the multi-upstream pool, a one-command setup wizard, a live model catalogue, token/cost
   accounting, source prefixes, Prometheus metrics, structured logs, a local dashboard and OTLP/JSON
@@ -17,7 +17,7 @@ below has to fit that shape.
 
 ## 1. Where it stands today
 
-### Working (v0.4.0 — published)
+### Working (v0.4.1 — published)
 
 | Area | What ships now |
 | --- | --- |
@@ -35,10 +35,10 @@ below has to fit that shape.
 | Protocol | Anthropic Messages ↔ OpenAI Chat Completions ↔ OpenAI Responses ↔ **Google Gemini**: request bodies converted before forwarding, JSON responses rewritten, SSE streams transcoded **event by event** so streaming stays streaming. Off by default, routed by model prefix; upstream 4xx/5xx error bodies are never converted. |
 | Diagnostics | `--dry-run` prints the effective routing, the **rendered** injection table, the model-resolution chain, the bucket/transform decision, the difficulty score and the upstream pool with no network I/O; `--doctor` adds DNS/TCP/TLS reachability, listen-port checks (free? on the WHATWG forbidden-port list?) and exits non-zero on problems. |
 | Streaming | SSE is piped chunk by chunk, never buffered. Upstream 4xx bodies come back verbatim. |
-| Operations | `/__llm_session_proxy__/status`, `/sessions`, `/sessions/prefix`, read-only Prometheus `/metrics` and a single-file local `/dashboard`; all local endpoints are GET-only and reject non-loopback sources with 403. **Log-to-disk on by default** (`~/.lsp/logs`) with size/date rotation and 30-day archival, four-layer config merge (defaults < file < env < CLI). Auto-assigned listen ports (`listen.port: 0`) never land on a WHATWG forbidden port; a port you configure explicitly is respected and reported by `--doctor` instead. |
+| Operations | `/__llm_session_proxy__/status`, `/sessions`, `/sessions/prefix`, read-only Prometheus `/metrics` and a single-file local `/dashboard`; all local endpoints are GET-only and reject non-loopback sources with 403. **Log-to-disk on by default** (`~/.lsp/logs`) with size/date rotation and 30-day archival, four-layer config merge (defaults < file < env < CLI). Auto-assigned listen ports (`listen.port: 0`) never land on a WHATWG forbidden port; a port you configure explicitly is respected and reported by `--doctor` instead. The default port is `18465` (away from common services and Windows reserved ranges). Opt-in `listen.autoPort` / `--port-auto` retries `port + 1` on `EADDRINUSE` / `EACCES` — the latter covers Windows Hyper-V / WSL2 / Docker reserved ranges, where elevation does not help. |
 | Usage (v0.4) | Side-channel token accounting from JSON and SSE response bytes: totals, by model, by source and by session, with success rate, latency percentiles, output throughput, cache reads/writes, reasoning tokens and cost from a user-supplied price table. Append-only `$LSP_HOME/usage.jsonl` survives restarts; one `[usage]` line per request; `--usage` renders an offline report. All storage errors are swallowed. On by default, but no bytes are changed. |
 | Structured output (v0.4) | `--log-format json` emits one language-neutral JSON object per request; text mode keeps the familiar `[req]` / `[res]` / `[usage]` lines. Default-off OTLP/JSON export posts OTLP-shaped records to a user-chosen HTTP(S) endpoint, fire-and-forget with no SDK. |
-| Stability | A single malformed request cannot kill the process; uncaught errors land in the log file; **1003 tests**, nine of them dedicated malformed-input and half-open-connection scenarios (illegal `Host`, control characters in the upstream reason phrase and headers, a malformed request line, oversized headers, a client that disconnects mid-body, an upstream that drops an idle keep-alive). |
+| Stability | A single malformed request cannot kill the process; uncaught errors land in the log file; **1014 tests**, nine of them dedicated malformed-input and half-open-connection scenarios (illegal `Host`, control characters in the upstream reason phrase and headers, a malformed request line, oversized headers, a client that disconnects mid-body, an upstream that drops an idle keep-alive). |
 | Language | Console output and log messages are **English by default**, switchable to Chinese with `--lang zh` / `PROXY_LANG=zh`. |
 
 ### Known gaps (stated plainly)

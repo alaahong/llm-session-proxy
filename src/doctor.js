@@ -644,7 +644,7 @@ export async function checkCopilotUpstreams(
  * mode = 'dryRun'  → 只有静态诊断
  * mode = 'doctor'  → 静态诊断 + 上游可达性 + 监听端口 + Copilot 凭据
  */
-export async function runDoctor(config, { mode = 'dryRun', model = null, env = process.env, name = 'llm-session-proxy', timeoutMs = 8000, fetchImpl = globalThis.fetch } = {}) {
+export async function runDoctor(config, { mode = 'dryRun', model = null, env = process.env, name = 'llm-session-proxy', timeoutMs = 8000, fetchImpl = globalThis.fetch, probePortImpl = checkListenPort } = {}) {
   const diagnosis = diagnose(config, { model, env, name });
 
   if (mode === 'doctor') {
@@ -685,12 +685,20 @@ export async function runDoctor(config, { mode = 'dryRun', model = null, env = p
       diagnosis.problems.push(t('doctor.fail.dns', { host }));
     }
 
-    const portResult = await checkListenPort({ host: config.listen.host, port: config.listen.port });
+    const portResult = await probePortImpl({ host: config.listen.host, port: config.listen.port });
     if (portResult.ok) {
       checks.push(t('doctor.check.portFree', { port: config.listen.port }));
-    } else {
+    } else if (portResult.code === 'EACCES') {
+      // Windows 上 EACCES 几乎都是 Hyper-V / WSL2 / Docker 动态保留段——不是权限问题，
+      // 提权也解不了。它比「被占」严重：不改配置就起不来，所以算 problem。
+      checks.push(t('doctor.check.portReserved', { port: config.listen.port }));
+      diagnosis.problems.push(t('doctor.warn.portReserved', { port: config.listen.port }));
+    } else if (portResult.code === 'EADDRINUSE') {
       checks.push(t('doctor.check.portBusy', { port: config.listen.port }));
       diagnosis.warnings.push(t('doctor.warn.portBusy', { port: config.listen.port }));
+    } else {
+      checks.push(t('doctor.check.portProbeFailed', { port: config.listen.port, message: portResult.message || 'unknown error' }));
+      diagnosis.warnings.push(t('doctor.warn.portProbeFailed', { port: config.listen.port, message: portResult.message || 'unknown error' }));
     }
 
     // Copilot provider 的凭据是真的可以「当场验证」的：解析一次凭据，
